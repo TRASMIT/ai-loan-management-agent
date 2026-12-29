@@ -1,0 +1,21 @@
+text,label
+"Salary Slip Applicant Basic Salary Gross Salary Net Salary Employer",SALARY_SLIP
+"Monthly Payslip Employee Earnings Basic Pay Deductions Take Home Salary",SALARY_SLIP
+"Gross Salary Net Salary Employee Compensation Monthly Payroll",SALARY_SLIP
+"Employee Salary Certificate Basic Pay Allowances Net Pay",SALARY_SLIP
+"Monthly Salary Statement Employer Employee Salary Deductions",SALARY_SLIP
+"Bank Statement Account Holder Opening Balance Closing Balance Transactions",BANK_STATEMENT
+"Account Statement Transaction Details Debit Credit Balance",BANK_STATEMENT
+"Bank Account Monthly Statement Deposits Withdrawals Closing Balance",BANK_STATEMENT
+"Bank Transactions Account Number Opening Balance Closing Balance",BANK_STATEMENT
+"Customer Bank Statement Credit Debit Transaction History",BANK_STATEMENT
+"Identity Card Government of India Date of Birth Identity Number",IDENTITY_DOCUMENT
+"Identity Document Name Date of Birth Identification Number",IDENTITY_DOCUMENT
+"Government Identity Proof Personal Identification Details",IDENTITY_DOCUMENT
+"Identity Card Holder Name Identification Details",IDENTITY_DOCUMENT
+"Personal Identity Document Date of Birth",IDENTITY_DOCUMENT
+"Address Proof Permanent Address Residential Address",ADDRESS_PROOF
+"Utility Bill Service Address Customer Address",ADDRESS_PROOF
+"Electricity Bill Billing Address Consumer Details",ADDRESS_PROOF
+"Residential Address Verification Permanent Address Proof",ADDRESS_PROOF
+"Water Bill Service Address Customer Details",ADDRESS_PROOF
