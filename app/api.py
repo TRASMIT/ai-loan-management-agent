@@ -30,7 +30,8 @@ from app.database.db import (
     delete_application,
     get_pending_document_reviews_db,
     update_document_review_db,
-    get_ml_prediction_history_db
+    get_ml_prediction_history_db,
+    create_ml_prediction_history_table
 )
 
 from app.services.loan_service import (
@@ -78,9 +79,14 @@ app = FastAPI(
 )
 
 
+
 # --------------------------------------------------
 # 1. BASIC ENDPOINTS
 # --------------------------------------------------
+
+@app.on_event("startup")
+def initialize_database_tables():
+    create_ml_prediction_history_table()
 
 @app.get("/")
 def home():
