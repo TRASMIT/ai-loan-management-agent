@@ -1,5 +1,7 @@
-
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
 import sqlite3
+
 
 from fastapi import (
     FastAPI,
@@ -72,21 +74,22 @@ from app.agent.run_agent import run_agent
 
 from fastapi.security import OAuth2PasswordRequestForm
 
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    create_ml_prediction_history_table()
+    yield
+
+
 app = FastAPI(
     title="Loan Management AI",
     description="Backend API for the AI-powered Loan Management System",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
-
-
-
 # --------------------------------------------------
 # 1. BASIC ENDPOINTS
 # --------------------------------------------------
 
-@app.on_event("startup")
-def initialize_database_tables():
-    create_ml_prediction_history_table()
 
 @app.get("/")
 def home():
