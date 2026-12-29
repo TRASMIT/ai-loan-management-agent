@@ -1,11 +1,15 @@
-
 import streamlit as st
 import requests
 import pandas as pd
+import extra_streamlit_components as stx
 
+from datetime import datetime, timedelta
 
 API_URL = "http://127.0.0.1:8000"
 
+cookie_manager = stx.CookieManager(key="auth_cookie_manager")
+
+AUTH_COOKIE_NAME = "loan_access_token"
 
 # --------------------------------------------------
 # 1. PAGE CONFIGURATION
@@ -87,19 +91,57 @@ st.subheader("Loan Officer Dashboard")
 # 2. SESSION STATE
 # --------------------------------------------------
 
+# Initialize session state
 if "token" not in st.session_state:
     st.session_state.token = None
 
 if "user" not in st.session_state:
     st.session_state.user = None
 
+if "logout_requested" not in st.session_state:
+    st.session_state.logout_requested = False
+
+
+# Restore login after browser refresh
+if (
+    not st.session_state.token
+    and not st.session_state.logout_requested
+):
+    saved_token = cookie_manager.get(AUTH_COOKIE_NAME)
+
+    if saved_token:
+        try:
+            profile_response = requests.get(
+                f"{API_URL}/auth/me",
+                headers={
+                    "Authorization": f"Bearer {saved_token}"
+                },
+                timeout=15
+            )
+
+            if profile_response.status_code == 200:
+                user = profile_response.json()
+
+                if user.get("role") == "LOAN_OFFICER":
+                    st.session_state.token = saved_token
+                    st.session_state.user = user
+                else:
+                    cookie_manager.delete(AUTH_COOKIE_NAME)
+
+            else:
+                cookie_manager.delete(AUTH_COOKIE_NAME)
+
+        except requests.RequestException:
+            st.warning(
+                "Unable to verify your saved session. "
+                "Please try again."
+            )
 
 # --------------------------------------------------
 # 3. AUTHENTICATION
 # --------------------------------------------------
 
 def login(username, password):
-
     response = requests.post(
         f"{API_URL}/auth/login",
         data={
@@ -110,43 +152,44 @@ def login(username, password):
     )
 
     if response.status_code != 200:
-        st.error(
-            f"Login API failed ({response.status_code}): "
-            f"{response.text}"
-        )
+        st.error("Invalid username or password.")
         return False
 
     token = response.json().get("access_token")
 
     if not token:
-        st.error("Login response did not contain an access token.")
+        st.error("Authentication token was not received.")
         return False
 
     profile_response = requests.get(
         f"{API_URL}/auth/me",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={
+            "Authorization": f"Bearer {token}"
+        },
         timeout=15
     )
 
     if profile_response.status_code != 200:
-        st.error(
-            f"Profile verification failed "
-            f"({profile_response.status_code}): "
-            f"{profile_response.text}"
-        )
+        st.error("Unable to retrieve officer profile.")
         return False
 
     user = profile_response.json()
 
     if user.get("role") != "LOAN_OFFICER":
-        st.error(
-            f"Access denied. Your account role is: "
-            f"{user.get('role')}"
-        )
+        st.error("Only loan officers can access this dashboard.")
         return False
 
+    # Save authentication in Streamlit session
     st.session_state.token = token
     st.session_state.user = user
+    st.session_state.logout_requested = False
+
+    # Save authentication in browser cookie
+    cookie_manager.set(
+        AUTH_COOKIE_NAME,
+        token,
+        expires_at=datetime.now() + timedelta(minutes=30)
+    )
 
     return True
 
@@ -162,16 +205,15 @@ def get_headers():
 
 
 def handle_auth_error(response):
-
     if response.status_code == 401:
+        cookie_manager.delete(AUTH_COOKIE_NAME)
 
         st.session_state.token = None
         st.session_state.user = None
+        st.session_state.logout_requested = True
 
         st.error("Session expired. Please log in again.")
-
         st.rerun()
-
 
 def api_get(endpoint):
 
@@ -489,7 +531,6 @@ if not st.session_state.token:
     st.subheader("Officer Login")
 
     username = st.text_input("Username")
-
     password = st.text_input(
         "Password",
         type="password"
@@ -498,25 +539,12 @@ if not st.session_state.token:
     if st.button("Login"):
 
         try:
-
             if login(username, password):
-
                 st.success("Login successful!")
-
                 st.rerun()
 
-            else:
-
-                st.error(
-                    "Login failed. Verify your credentials "
-                    "and ensure the account has LOAN_OFFICER role."
-                )
-
         except requests.RequestException as error:
-
-            st.error(
-                f"Could not connect to the backend: {error}"
-            )
+            st.error(f"Connection error: {error}")
 
 
 # --------------------------------------------------
@@ -524,7 +552,6 @@ if not st.session_state.token:
 # --------------------------------------------------
 
 else:
-
     st.title("Officer Dashboard")
 
     st.write(
@@ -533,12 +560,21 @@ else:
 
     if st.button("Logout"):
 
+        # Prevent cookie restoration during logout
+        st.session_state.logout_requested = True
+
+        # Clear session authentication
         st.session_state.token = None
         st.session_state.user = None
+
+        # Delete browser cookie
+        cookie_manager.delete(AUTH_COOKIE_NAME)
 
         st.rerun()
 
     st.divider()
+
+    # Keep all your existing dashboard functionality below.
 
 
     # --------------------------------------------------
