@@ -31,3 +31,6 @@ Thumbs.db
 
 # Synthetic test document
 sample_salary_slip.pdf
+
+# Backup files
+*.backup

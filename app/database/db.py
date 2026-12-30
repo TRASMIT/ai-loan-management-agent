@@ -1,12 +1,85 @@
-
+import os
 import sqlite3
 import json
+from pathlib import Path
+from dotenv import load_dotenv
+import psycopg
+
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BASE_DIR / ".env")
+DATA_DIR = BASE_DIR / "data"
+DATABASE_PATH = DATA_DIR / "loan_management.db"
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+class PostgresCursor:
+    def __init__(self, cursor):
+        self.cursor = cursor
+
+    def execute(self, query, params=None):
+        query = query.replace("?", "%s")
+
+        if params is None:
+            return self.cursor.execute(query)
+
+        return self.cursor.execute(query, params)
+
+    def fetchone(self):
+        return self.cursor.fetchone()
+
+    def fetchall(self):
+        return self.cursor.fetchall()
+
+    @property
+    def description(self):
+        return self.cursor.description
+
+    @property
+    def rowcount(self):
+        return self.cursor.rowcount
+
+    def close(self):
+        self.cursor.close()
+
+
+class PostgresConnection:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def cursor(self):
+        return PostgresCursor(self.connection.cursor())
+
+    def commit(self):
+        self.connection.commit()
+
+    def rollback(self):
+        self.connection.rollback()
+
+    def close(self):
+        self.connection.close()
+
+def is_postgres():
+    return bool(DATABASE_URL)
+
 
 def get_connection():
-    connection = sqlite3.connect("data/loan_management.db")
+    if is_postgres():
+        connection = psycopg.connect(DATABASE_URL)
+        return PostgresConnection(connection)
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    connection = sqlite3.connect(str(DATABASE_PATH))
     connection.execute("PRAGMA foreign_keys = ON")
+
     return connection
 
+def auto_id_primary_key():
+    if is_postgres():
+        return "BIGSERIAL PRIMARY KEY"
+
+    return "INTEGER PRIMARY KEY AUTOINCREMENT"
 
 def create_table():
     connection = get_connection()
@@ -32,45 +105,51 @@ def create_table():
         connection.close()
 
 
+
 def insert_application(applicant):
     connection = get_connection()
+
     try:
         cursor = connection.cursor()
 
         cursor.execute(
-    """
-    INSERT INTO loan_applications (
-        customer_id,
-        name,
-        age,
-        income,
-        expenses,
-        existing_emi,
-        loan_amount,
-        loan_tenure_months,
-        annual_interest_rate,
-        owner_user_id
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """,
-    (
-        applicant["customer_id"],
-        applicant["name"],
-        applicant["age"],
-        applicant["monthly_income"],
-        applicant["monthly_expenses"],
-        applicant["existing_emi"],
-        applicant["loan_amount"],
-        applicant["loan_tenure_months"],
-        applicant["annual_interest_rate"],
-        applicant["owner_user_id"]
-    )
-)
+            """
+            INSERT INTO loan_applications (
+                customer_id,
+                name,
+                age,
+                monthly_income,
+                monthly_expenses,
+                existing_emi,
+                loan_amount,
+                loan_tenure_months,
+                annual_interest_rate,
+                owner_user_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                applicant["customer_id"],
+                applicant["name"],
+                applicant["age"],
+                applicant["monthly_income"],
+                applicant["monthly_expenses"],
+                applicant["existing_emi"],
+                applicant["loan_amount"],
+                applicant["loan_tenure_months"],
+                applicant["annual_interest_rate"],
+                applicant["owner_user_id"]
+            )
+        )
 
         connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
     finally:
         connection.close()
-
 
 
 def get_all_applications():
@@ -190,45 +269,72 @@ def update_application(customer_id, updates):
 
 def migrate_database():
     connection = get_connection()
+
     try:
         cursor = connection.cursor()
-        cursor.execute("PRAGMA table_info(loan_applications)")
-        existing_columns = {
-            column[1]
-            for column in cursor.fetchall()
-        }
+
+        if is_postgres():
+            cursor.execute("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                AND table_name = 'loan_applications'
+            """)
+
+            existing_columns = {
+                column[0] for column in cursor.fetchall()
+            }
+
+        else:
+            cursor.execute("PRAGMA table_info(loan_applications)")
+
+            existing_columns = {
+                column[1] for column in cursor.fetchall()
+            }
+
         if "application_status" not in existing_columns:
             cursor.execute("""
-ALTER TABLE loan_applications
-ADD COLUMN application_status TEXT
-NOT NULL DEFAULT 'SUBMITTED'
-""")
+                ALTER TABLE loan_applications
+                ADD COLUMN application_status TEXT
+                NOT NULL DEFAULT 'SUBMITTED'
+            """)
+
         if "created_at" not in existing_columns:
             cursor.execute("""
-ALTER TABLE loan_applications
-ADD COLUMN created_at TEXT
-""")
-            cursor.execute("""
-UPDATE loan_applications
-SET created_at = CURRENT_TIMESTAMP
-WHERE created_at IS NULL
-""")
+                ALTER TABLE loan_applications
+                ADD COLUMN created_at TEXT
+            """)
+
         if "updated_at" not in existing_columns:
             cursor.execute("""
-ALTER TABLE loan_applications
-ADD COLUMN updated_at TEXT
-""")
-        cursor.execute("""
-UPDATE loan_applications
-SET updated_at = CURRENT_TIMESTAMP
-WHERE updated_at IS NULL
-""")
+                ALTER TABLE loan_applications
+                ADD COLUMN updated_at TEXT
+            """)
+
         if "owner_user_id" not in existing_columns:
             cursor.execute("""
-        ALTER TABLE loan_applications
-        ADD COLUMN owner_user_id TEXT
-    """)
+                ALTER TABLE loan_applications
+                ADD COLUMN owner_user_id TEXT
+            """)
+
+        cursor.execute("""
+            UPDATE loan_applications
+            SET created_at = CURRENT_TIMESTAMP
+            WHERE created_at IS NULL
+        """)
+
+        cursor.execute("""
+            UPDATE loan_applications
+            SET updated_at = CURRENT_TIMESTAMP
+            WHERE updated_at IS NULL
+        """)
+
         connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
     finally:
         connection.close()
 
@@ -328,9 +434,9 @@ def create_status_history_table():
     try:
         cursor = connection.cursor()
 
-        cursor.execute("""
+        cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS application_status_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {auto_id_primary_key()},
                 customer_id TEXT NOT NULL,
                 old_status TEXT,
                 new_status TEXT NOT NULL,
@@ -483,9 +589,9 @@ def create_document_reviews_table():
     try:
         cursor = conn.cursor()
 
-        cursor.execute("""
+        cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS document_reviews (
-                review_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                review_id {auto_id_primary_key()},
                 customer_id TEXT NOT NULL,
                 file_name TEXT NOT NULL,
                 document_type TEXT NOT NULL,
@@ -528,10 +634,9 @@ def create_ml_prediction_history_table():
 
         cursor = conn.cursor()
 
-        cursor.execute("""
+        cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS ml_prediction_history (
-                prediction_id INTEGER PRIMARY KEY AUTOINCREMENT,
-
+                prediction_id {auto_id_primary_key()},
                 customer_id TEXT NOT NULL,
 
                 officer_id TEXT NOT NULL,
@@ -634,7 +739,7 @@ def save_document_review_db(
     try:
         cursor = conn.cursor()
 
-        cursor.execute("""
+        query = """
             INSERT INTO document_reviews (
                 customer_id,
                 file_name,
@@ -644,7 +749,12 @@ def save_document_review_db(
                 discrepancy_data
             )
             VALUES (?, ?, ?, ?, ?, ?)
-        """, (
+        """
+
+        if is_postgres():
+            query += " RETURNING review_id"
+
+        cursor.execute(query, (
             customer_id,
             file_name,
             document_type,
@@ -653,13 +763,21 @@ def save_document_review_db(
             json.dumps(discrepancy_data)
         ))
 
+        if is_postgres():
+            review_id = cursor.fetchone()[0]
+        else:
+            review_id = cursor.lastrowid
+
         conn.commit()
 
-        return cursor.lastrowid
+        return review_id
+
+    except Exception:
+        conn.rollback()
+        raise
 
     finally:
         conn.close()
-
 
 def get_document_review_db(review_id):
     conn = get_connection()
@@ -802,14 +920,12 @@ def save_ml_prediction_db(
     default_probability,
     model_signal
 ):
-
     conn = get_connection()
 
     try:
-
         cursor = conn.cursor()
 
-        cursor.execute("""
+        query = """
             INSERT INTO ml_prediction_history (
                 customer_id,
                 officer_id,
@@ -820,7 +936,12 @@ def save_ml_prediction_db(
                 model_signal
             )
             VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (
+        """
+
+        if is_postgres():
+            query += " RETURNING prediction_id"
+
+        cursor.execute(query, (
             customer_id,
             officer_id,
             model_version,
@@ -830,17 +951,20 @@ def save_ml_prediction_db(
             model_signal
         ))
 
+        if is_postgres():
+            prediction_id = cursor.fetchone()[0]
+        else:
+            prediction_id = cursor.lastrowid
+
         conn.commit()
 
-        return cursor.lastrowid
+        return prediction_id
 
     except Exception:
-
         conn.rollback()
         raise
 
     finally:
-
         conn.close()
 
 

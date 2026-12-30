@@ -2,10 +2,22 @@ import streamlit as st
 import requests
 import pandas as pd
 import extra_streamlit_components as stx
-
+import os
 from datetime import datetime, timedelta
+from streamlit.errors import StreamlitSecretNotFoundError
 
-API_URL = "http://127.0.0.1:8000"
+try:
+    API_URL = st.secrets.get(
+        "API_URL",
+        os.getenv("API_URL", "http://127.0.0.1:8000")
+    )
+except StreamlitSecretNotFoundError:
+    API_URL = os.getenv(
+        "API_URL",
+        "http://127.0.0.1:8000"
+    )
+
+API_URL = API_URL.rstrip("/")
 
 cookie_manager = stx.CookieManager(key="auth_cookie_manager")
 

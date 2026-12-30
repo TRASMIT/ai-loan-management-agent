@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 import sqlite3
-
+import psycopg
 
 from fastapi import (
     FastAPI,
@@ -33,6 +33,11 @@ from app.database.db import (
     get_pending_document_reviews_db,
     update_document_review_db,
     get_ml_prediction_history_db,
+    create_table,
+    migrate_database,
+    create_users_table,
+    create_status_history_table,
+    create_document_reviews_table,
     create_ml_prediction_history_table
 )
 
@@ -76,10 +81,26 @@ from fastapi.security import OAuth2PasswordRequestForm
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+
+    # 1. Create the main loan applications table
+    create_table()
+
+    # 2. Add missing columns to existing databases
+    migrate_database()
+
+    # 3. Create user authentication table
+    create_users_table()
+
+    # 4. Create application status history
+    create_status_history_table()
+
+    # 5. Create document review table
+    create_document_reviews_table()
+
+    # 6. Create ML prediction history table
     create_ml_prediction_history_table()
+
     yield
-
-
 app = FastAPI(
     title="Loan Management AI",
     description="Backend API for the AI-powered Loan Management System",
@@ -148,7 +169,7 @@ def create_application(
             owner_user_id=current_user["user_id"]
         )
 
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, psycopg.IntegrityError):
         raise HTTPException(
             status_code=409,
             detail="Customer ID already exists"

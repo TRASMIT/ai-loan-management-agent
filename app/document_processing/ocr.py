@@ -1,13 +1,30 @@
 from io import BytesIO
 from pathlib import Path
+import os
+import shutil
 
 import pymupdf
 import pytesseract
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
-pytesseract.pytesseract.tesseract_cmd = (
+
+# Find Tesseract on the current operating system.
+# TESSERACT_CMD can explicitly override the detected executable.
+TESSERACT_CMD = (
+    os.getenv("TESSERACT_CMD")
+    or shutil.which("tesseract")
+)
+
+# Windows fallback for your existing local installation.
+WINDOWS_TESSERACT_PATH = Path(
     r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 )
+
+if not TESSERACT_CMD and WINDOWS_TESSERACT_PATH.exists():
+    TESSERACT_CMD = str(WINDOWS_TESSERACT_PATH)
+
+if TESSERACT_CMD:
+    pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
 
 def extract_text_from_image(image):
     processed_image = preprocessing_image(image)
@@ -70,7 +87,7 @@ def extract_text_from_scanned_pdf(file_path):
         if document.page_count== 0:
             raise ValueError("The PDF contains no pages.")
         for page_number, page in enumerate(document):
-            pixmap = page.get_pxmap(dpi=200)
+            pixmap = page.get_pixmap(dpi=200)
 
             image_bytes = pixmap.tobytes("png")
             image = Image.open(BytesIO(image_bytes))
@@ -122,7 +139,7 @@ def extract_text_with_confidence(image):
         word = word.strip()
         if word:
             confidence = float(data["conf"][index])
-            word.append(word)
+            words.append(word)
             if confidence >= 0:
                 confidences.append(confidence)
     extracted_text = " ".join(words)
